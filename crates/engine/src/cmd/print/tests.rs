@@ -938,3 +938,25 @@ fn equations_print_with_the_symbol_font() {
     // A glyph no standard font has is a [?] box.
     assert!(contains(&pdf, "(?) Tj"));
 }
+
+
+#[test]
+fn a_floating_chart_prints_only_on_its_anchors_page() {
+    let mut s = s();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["Jan", 10], ["Feb", 20], ["Mar", 30]]})).unwrap();
+    // The chart is taller than the row band, so its rectangle reaches into the next row
+    // band's page; it must still print once, on the page holding its anchor (K3).
+    s.execute(
+        "insert.chart",
+        json!({"range": "A1:B3", "type": "column", "title": "AnchorChart", "at": "K3", "width": 620, "height": 320}),
+    )
+    .unwrap();
+    s.execute("pageLayout.pageSetup", json!({"rowBreaks": [6], "colBreaks": ["K"]})).unwrap();
+    let (pdf, pages) = pdf_of(&mut s, json!({}));
+    assert_eq!(pages, 4, "two row bands by two column bands");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("(AnchorChart) Tj").count(), 1, "the chart prints once, on its anchor's page");
+    let pages: Vec<&str> = text.split("endstream").filter(|part| part.contains("stream\n")).collect();
+    let charted: Vec<usize> = pages.iter().enumerate().filter(|(_, p)| p.contains("(AnchorChart) Tj")).map(|(i, _)| i).collect();
+    assert_eq!(charted, vec![2], "page order down then over: (row band 1, column band 2) is the third page");
+}
